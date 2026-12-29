@@ -3,6 +3,10 @@
 **Put firmware on an ESP32 using only your Android phone.** By USB cable, over Wi-Fi, or over Bluetooth LE.
 Configure • Connect • Control
 
+## Trademark and attribution
+
+Created by Claude. Designed by ChatGPT. Owner and credited author: **Shan Yamiguchi**.
+
 ### [⬇ Download the app and ready-made firmware](../../releases)
 
 > **Preview release. Please read this first.** The app compiles and its logic passes automated tests
