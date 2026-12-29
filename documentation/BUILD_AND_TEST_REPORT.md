@@ -1,14 +1,12 @@
-# Build and test report (28 December 2026)
+# Build and test report (29 December 2026)
 
 ## Summary
 | Item | Result |
 |---|---|
-| Android APK | **Not built.** No Android SDK; Google's Maven repository was blocked. |
-| Android (UI, USB, BLE, Wi-Fi classes) | **Never compiled.** Syntax pass with kotlinc found no grammar errors; types against Android APIs unchecked. |
-| ESP32 sketches and update libraries | **Never compiled.** No Arduino core available. |
-| Android-free logic | Compiled with Kotlin 2.0.21; 20 JUnit tests pass. |
-| Build server | 3 Python tests pass with a stand-in compiler. |
-| App build client ↔ server ↔ flash planner | One end-to-end run passed with a stand-in compiler. |
+| Android APK (debug and release) | Builds in GitHub Actions. |
+| Unit tests (20) and build server tests (3) | Pass in GitHub Actions. |
+| Starter firmware, 14 chip/kind combinations | Compiles in GitHub Actions (Arduino-ESP32 3.1.3). |
+| App running on a phone | **Not tested.** |
 | Physical ESP32 (USB, Wi-Fi OTA, BLE OTA) | **Not tested.** |
 
 ## What the tests cover
@@ -26,7 +24,7 @@ consistency, not that real chips behave this way.
     python3 -B tests/test_build_server.py
 
 ## Still to do
-1. Run the GitHub Actions workflow; fix whatever the first compile reports.
-2. On hardware: USB flash, Wi-Fi update, BLE update, a wrong-key attempt, and a cable pulled mid-flash.
+On a phone and real boards: install and open the app, USB flash, Wi-Fi update, BLE update,
+a wrong-key attempt, and a cable pulled mid-flash. Set up a permanent release signing key.
 
-No independent code review was completed: the reviewer run stopped at a usage limit.
+No independent code review was completed.
