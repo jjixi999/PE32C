@@ -36,7 +36,7 @@ const char *CHIP = "esp32c6";
 #endif
 const int COUNT = sizeof(PINS) / sizeof(PINS[0]);
 
-enum Mode { OFF, IN, PULLUP, OUT, PWM, ADC };
+enum { M_OFF, M_IN, M_PULLUP, M_OUT, M_PWM, M_ADC };  // plain names collide with Arduino macros
 const char *MODES[] = {"off", "in", "pullup", "out", "pwm", "adc"};
 uint8_t mode[COUNT], level[COUNT], duty[COUNT];
 
@@ -48,16 +48,16 @@ int indexOf(int pin) {
 
 bool apply(int i, int m) {  // int: Arduino puts prototypes above the enum
   int p = PINS[i];
-  if (inputOnly(p) && (m == OUT || m == PWM || m == PULLUP)) return false;
-  if (m == ADC && !hasAdc(p)) return false;
-  if (mode[i] == PWM) ledcDetach(p);
+  if (inputOnly(p) && (m == M_OUT || m == M_PWM || m == M_PULLUP)) return false;
+  if (m == M_ADC && !hasAdc(p)) return false;
+  if (mode[i] == M_PWM) ledcDetach(p);
   mode[i] = m;
   level[i] = 0;
   duty[i] = 0;
-  if (m == OUT) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
-  else if (m == PULLUP) pinMode(p, INPUT_PULLUP);
-  else if (m == PWM) {
-    if (!ledcAttach(p, 5000, 8)) { mode[i] = OFF; pinMode(p, INPUT); return false; }
+  if (m == M_OUT) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
+  else if (m == M_PULLUP) pinMode(p, INPUT_PULLUP);
+  else if (m == M_PWM) {
+    if (!ledcAttach(p, 5000, 8)) { mode[i] = M_OFF; pinMode(p, INPUT); return false; }
     ledcWrite(p, 0);
   } else pinMode(p, INPUT);
   return true;
@@ -87,8 +87,8 @@ void state() {
   Serial.printf("@{\"t\":\"state\",\"up\":%lu,\"heap\":%u,\"temp\":%.1f,\"pins\":[", millis() / 1000,
                 (unsigned)ESP.getFreeHeap(), temperatureRead());
   for (int i = 0; i < COUNT; i++) {
-    int v = mode[i] == ADC ? analogRead(PINS[i]) : mode[i] == PWM ? duty[i] : mode[i] == OUT ? level[i]
-            : mode[i] == OFF ? 0 : digitalRead(PINS[i]);
+    int v = mode[i] == M_ADC ? analogRead(PINS[i]) : mode[i] == M_PWM ? duty[i] : mode[i] == M_OUT ? level[i]
+            : mode[i] == M_OFF ? 0 : digitalRead(PINS[i]);
     Serial.printf("%s{\"n\":%d,\"m\":\"%s\",\"v\":%d}", i ? "," : "", PINS[i], MODES[mode[i]], v);
   }
   Serial.println("]}");
@@ -142,9 +142,9 @@ void restore() {
   bool ok = p.getBytes("mode", m, COUNT) == COUNT && p.getBytes("level", l, COUNT) == COUNT && p.getBytes("duty", d, COUNT) == COUNT;
   p.end();
   for (int i = 0; ok && i < COUNT; i++) {
-    if (m[i] == OFF || m[i] > ADC || !apply(i, m[i])) continue;
-    if (m[i] == OUT) digitalWrite(PINS[i], level[i] = l[i]);
-    if (m[i] == PWM) ledcWrite(PINS[i], duty[i] = d[i]);
+    if (m[i] == M_OFF || m[i] > M_ADC || !apply(i, m[i])) continue;
+    if (m[i] == M_OUT) digitalWrite(PINS[i], level[i] = l[i]);
+    if (m[i] == M_PWM) ledcWrite(PINS[i], duty[i] = d[i]);
   }
 }
 
@@ -160,19 +160,19 @@ void handle(const String &line) {
   if (c == "save") { save(); return state(); }
   if (c == "off") {
     for (int i = 0; i < COUNT; i++)
-      if (mode[i] != OFF) apply(i, OFF);
+      if (mode[i] != M_OFF) apply(i, M_OFF);
     return state();
   }
   int i = indexOf(pin);
   if (i < 0) return error("Unknown command or pin");
   if (c == "mode") {
-    for (int m = OFF; m <= ADC; m++)
+    for (int m = M_OFF; m <= M_ADC; m++)
       if (String(word) == MODES[m]) return apply(i, m) ? state() : error("This pin cannot do that");
     return error("Unknown mode");
   }
   int value = atoi(word);
-  if (c == "set" && mode[i] == OUT) { digitalWrite(pin, level[i] = value ? 1 : 0); return state(); }
-  if (c == "pwm" && mode[i] == PWM) { ledcWrite(pin, duty[i] = constrain(value, 0, 255)); return state(); }
+  if (c == "set" && mode[i] == M_OUT) { digitalWrite(pin, level[i] = value ? 1 : 0); return state(); }
+  if (c == "pwm" && mode[i] == M_PWM) { ledcWrite(pin, duty[i] = constrain(value, 0, 255)); return state(); }
   error("Set the pin mode first");
 }
 
