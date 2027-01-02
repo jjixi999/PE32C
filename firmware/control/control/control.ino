@@ -2,8 +2,10 @@
 // One command per line; every reply is a line starting with '@' followed by JSON.
 #include <WiFi.h>
 #include <Preferences.h>
-#include <soc/soc_caps.h>
-#if SOC_BLE_SUPPORTED
+#if CONFIG_IDF_TARGET_ESP32S2
+#define HAS_BLE 0  // no Bluetooth radio, and the macro below is not defined there
+#else
+#define HAS_BLE 1
 #include <BLEDevice.h>
 #endif
 
@@ -77,7 +79,7 @@ void error(const char *m) { Serial.printf("@{\"t\":\"err\",\"m\":\"%s\"}\n", m);
 
 void info() {
   Serial.printf("@{\"t\":\"info\",\"fw\":\"PE32C_CONTROL_V1\",\"chip\":\"%s\",\"flash\":%u,\"ble\":%s,\"pins\":[", CHIP,
-                (unsigned)ESP.getFlashChipSize(), SOC_BLE_SUPPORTED ? "true" : "false");
+                (unsigned)ESP.getFlashChipSize(), HAS_BLE ? "true" : "false");
   for (int i = 0; i < COUNT; i++)
     Serial.printf("%s{\"n\":%d,\"c\":\"I%s%s\"}", i ? "," : "", PINS[i], inputOnly(PINS[i]) ? "" : "OP", hasAdc(PINS[i]) ? "A" : "");
   Serial.println("]}");
@@ -107,7 +109,7 @@ void scanWifi() {
 }
 
 void scanBle() {
-#if SOC_BLE_SUPPORTED
+#if HAS_BLE
   static bool ready = false;
   if (!ready) { BLEDevice::init(""); ready = true; }
   BLEScan *scan = BLEDevice::getScan();
