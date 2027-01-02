@@ -123,6 +123,8 @@ fun DashboardScreen(open: (String) -> Unit) {
                     Tile(R.drawable.ic_bluetooth, "Bluetooth", "Connect Devices", Modifier.weight(1f)) { open("bluetooth") }
                     Tile(R.drawable.ic_settings, "Settings", "App Preferences", Modifier.weight(1f)) { open("settings") }
                 }
+                Action("🎛  Control ESP32 live") { open("control") }
+                Action("📡  ESP32 RF monitor") { open("esprf") }
             }
             Spacer(Modifier.height(28.dp))
             Row(Modifier.widthIn(max = 460.dp), verticalAlignment = Alignment.CenterVertically) {

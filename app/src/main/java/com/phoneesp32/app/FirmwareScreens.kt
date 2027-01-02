@@ -9,6 +9,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,12 +63,28 @@ private fun StatusBadge(status: Status) {
 @Composable
 private fun Heading(text: String) = Text(text, color = Cyan, fontWeight = FontWeight.Bold)
 
+@Composable
+private fun ProgressCard(session: FirmwareSession) = Panel {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+    val p = session.progress
+    val seconds = ((now - session.startedAt) / 1000).coerceAtLeast(0)
+    Heading(session.status.label + if (p >= 0f) "  ${(p * 100).toInt()} %" else "…")
+    if (p >= 0f) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(14.dp))
+    else LinearProgressIndicator(Modifier.fillMaxWidth().height(14.dp))
+    session.log.lastOrNull()?.let { Note(it) }
+    Note("$seconds s elapsed" + (if (p > 0.05f && p < 1f) " • about ${(seconds * (1 - p) / p).toInt()} s left in this step" else "") + ". Keep the cable still.")
+    if (session.status == Status.Building || (session.status == Status.Flashing && session.workflow != com.phoneesp32.app.core.Workflow.WIFI))
+        TextButton({ session.cancel() }) { Text("Cancel", color = Red) }
+}
+
 /** Import, inspect, build and progress: the same layout for all three workflows. */
 @Composable
 private fun FirmwarePage(
     session: FirmwareSession, store: Store, back: () -> Unit,
     connected: Boolean, install: String, onInstall: () -> Unit,
-    device: @Composable () -> Unit, after: @Composable () -> Unit = {}
+    device: @Composable () -> Unit, after: @Composable () -> Unit = {},
+    edit: (() -> Unit)? = null
 ) {
     var confirm by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -73,19 +93,12 @@ private fun FirmwarePage(
     Page(session.workflow.title, back, store) {
         StatusBadge(session.status)
         if (session.message.isNotEmpty()) Panel { Text(session.message, color = if (session.status == Status.Failed) Red else androidx.compose.ui.graphics.Color.White) }
-        if (session.busy) {
-            val p = session.progress
-            if (p >= 0f) {
-                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                Text("${(p * 100).toInt()} %")
-            } else LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (session.status == Status.Building || (session.status == Status.Flashing && session.workflow != com.phoneesp32.app.core.Workflow.WIFI)) TextButton({ session.cancel() }) { Text("Cancel", color = Red) }
-        }
         device()
         Panel {
             Heading("Firmware package")
             Text(session.fileName ?: "No ZIP imported")
             Action("Import ZIP", enabled = !session.busy) { pick.launch(arrayOf("*/*")) }
+            if (edit != null && session.sourceDir != null) Action("View / edit files", enabled = !session.busy) { edit() }
         }
         session.analysis?.let { a ->
             Panel {
@@ -110,14 +123,19 @@ private fun FirmwarePage(
         }
         if (session.analysis?.ok == true && session.analysis?.needsBuild == true) {
             Action("Build Firmware", enabled = !session.busy) { session.build() }
+            Note("This ZIP is source code, and a phone cannot compile it. Use Built-in firmware, or build it on a computer.")
             Note("Building runs on your computer (tools/pe32c_build_server.py). Set its address in Settings. Building runs code from the project, so only build projects you trust.")
         }
         Action(install, enabled = !session.busy && session.plan != null && connected) {
             if (session.keepsUpdater()) onInstall() else confirm = true
         }
+        if (session.busy) ProgressCard(session)
+        if (!session.busy && session.status == Status.Failed) Panel { Text(session.message, color = Red) }
         after()
         if (session.log.isNotEmpty()) Panel {
             Heading("Log")
+            val clipboard = LocalClipboardManager.current
+            TextButton({ clipboard.setText(AnnotatedString(session.log.joinToString("\n"))) }) { Text("Copy log") }
             Text(session.log.takeLast(60).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
         }
     }
@@ -131,7 +149,10 @@ private fun FirmwarePage(
 }
 
 @Composable
-fun UsbFirmwareScreen(usb: UsbFlasher, session: FirmwareSession, store: Store, back: () -> Unit) {
+fun UsbFirmwareScreen(
+    usb: UsbFlasher, session: FirmwareSession, store: Store, back: () -> Unit,
+    edited: File?, edit: () -> Unit
+) {
     var devices by remember { mutableStateOf(usb.devices()) }
     LaunchedEffect(Unit) { while (true) { devices = usb.devices(); delay(1500) } }
     FirmwarePage(session, store, back, usb.board != null, "Flash Firmware", { usb.flash() },
@@ -147,11 +168,28 @@ fun UsbFirmwareScreen(usb: UsbFlasher, session: FirmwareSession, store: Store, b
                 usb.board?.let { Text("Board: $it", color = Green) }
                 Note("If it will not connect: hold BOOT, tap RESET (EN), release BOOT. Phones supply limited power, so use a powered hub if the board keeps disconnecting.")
             }
+            Panel {
+                Heading("Built-in firmware")
+                val chip = usb.chip
+                if (chip == null) Note("Connect your ESP32 first. The right file for its chip is then picked for you.")
+                else {
+                    val suffix = chip.id + (if (usb.nativeUsb) "-native-usb" else "") + ".zip"
+                    listOf("control" to "Control + RF monitor", "usb" to "USB test", "wifi" to "Wi-Fi updates", "bluetooth" to "Bluetooth updates")
+                        .filter { it.first != "bluetooth" || chip.ble }
+                        .forEach { (kind, label) -> Action(label, enabled = !session.busy) { session.importBundled("pe32c-$kind-$suffix") } }
+                    Note("Tap one, then tap Flash Firmware.")
+                }
+            }
+            if (edited != null) Panel {
+                Heading("Edited files")
+                Action("Use my edited files", enabled = !session.busy) { session.importFolder(edited) }
+                Note("Edited source code must be built again. Compiled .bin files are not changed by editing source.")
+            }
         },
         after = {
             Action("Verify Flash", enabled = !session.busy && session.plan != null && usb.board != null) { usb.verify() }
             Action("Disconnect", enabled = !session.busy && usb.board != null) { usb.disconnect() }
-        })
+        }, edit = edit)
 }
 
 @Composable

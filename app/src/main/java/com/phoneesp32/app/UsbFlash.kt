@@ -48,6 +48,10 @@ class UsbFlasher(
     var board by mutableStateOf<String?>(null)
         private set
     private var deviceName: String? = null
+    var chip by mutableStateOf<Chip?>(null)
+        private set
+    var nativeUsb by mutableStateOf(false)
+        private set
     private val action = "com.phoneesp32.app.USB_FLASH"
 
     private val receiver = object : BroadcastReceiver() {
@@ -106,6 +110,8 @@ class UsbFlasher(
             session.cancel = { rom.cancelled = true }
             val chip = rom.connect(device.vendorId == 0x303A && device.productId == 0x1001, settings.autoReset)
             esp = rom
+            this.chip = chip
+            nativeUsb = device.vendorId == 0x303A
             board = chip.label + (rom.flashSize?.let { " • ${it / 1048576} MB flash" } ?: "")
         } catch (e: Exception) {
             close()
@@ -170,6 +176,7 @@ class UsbFlasher(
         esp?.reset()
         close()
         board = null
+        chip = null
         deviceName = null
         session.status = Status.Disconnected
         session.message = ""

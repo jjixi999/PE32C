@@ -104,6 +104,10 @@ class FirmwareSession(
         private set
     val log = mutableStateListOf<String>()
     var cancel: () -> Unit = {}
+    var startedAt = 0L
+        private set
+    /** The extracted files of the imported ZIP, if any. */
+    val sourceDir: File? get() = File(dir, "src").takeIf { fileName != null && it.isDirectory }
 
     fun line(text: String) {
         text.lines().filter { it.isNotBlank() }.forEach { log.add(it) }
@@ -118,6 +122,7 @@ class FirmwareSession(
         progress = -1f
         message = ""
         cancel = {}
+        startedAt = System.currentTimeMillis()
         scope.launch {
             try {
                 block()
@@ -141,14 +146,14 @@ class FirmwareSession(
         }
     }
 
-    fun import(uri: Uri) = run(Status.Validating) {
+    fun import(uri: Uri, label: String? = null) = run(Status.Validating) {
         analysis = null
         plan = null
         fileName = null
         log.clear()
         dir.deleteRecursively()
         dir.mkdirs()
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        val name = label ?: context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "firmware.zip"
         if (!name.endsWith(".zip", true)) fail("Choose a .zip file. '$name' is not one.")
         var total = 0L
@@ -168,6 +173,31 @@ class FirmwareSession(
         status = Status.Imported
         line("Imported $name (${total / 1024} KB)")
         inspect(null)
+    }
+
+    /** Imports one of the firmware ZIPs shipped inside the APK. */
+    fun importBundled(asset: String) {
+        val copy = File(context.cacheDir, asset)
+        val ok = runCatching { context.assets.open("firmware/$asset").use { i -> copy.outputStream().use { i.copyTo(it) } } }.isSuccess
+        if (ok) import(Uri.fromFile(copy), asset)
+        else { status = Status.Failed; message = "This build does not include $asset" }
+    }
+
+    /** Zips a folder of edited files and imports it like any other package. */
+    fun importFolder(folder: File) {
+        if (busy) return
+        val zip = File(context.cacheDir, "edited-${workflow.id}.zip")
+        val ok = runCatching {
+            java.util.zip.ZipOutputStream(zip.outputStream()).use { z ->
+                folder.walkTopDown().filter { it.isFile }.forEach { f ->
+                    z.putNextEntry(java.util.zip.ZipEntry(f.relativeTo(folder).invariantSeparatorsPath))
+                    f.inputStream().use { it.copyTo(z) }
+                    z.closeEntry()
+                }
+            }
+        }.isSuccess
+        if (ok) import(Uri.fromFile(zip), "${folder.name}.zip")
+        else { status = Status.Failed; message = "Could not read the edited files" }
     }
 
     fun selectEnvironment(env: String) = run(Status.Validating) { inspect(env) }

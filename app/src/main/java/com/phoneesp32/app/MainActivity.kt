@@ -175,6 +175,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var usb: Usb
     private lateinit var pe: Pe32c
     private var screen by mutableStateOf("home")
+    private lateinit var control: ControlLink
+    private var edited by mutableStateOf<java.io.File?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -187,7 +189,8 @@ class MainActivity : ComponentActivity() {
         ble = Ble(this, store)
         usb = Usb(this, store)
         pe = Pe32c.get(applicationContext)
-        pe.releaseMonitor = { usb.close() }
+        control = ControlLink(applicationContext) { usb.close(); pe.usb.disconnect() }
+        pe.releaseMonitor = { usb.close(); control.close() }
         // Restore the last session.
         val prefs = getSharedPreferences("session", MODE_PRIVATE)
         screen = prefs.getString("screen", "home")!!
@@ -213,17 +216,19 @@ class MainActivity : ComponentActivity() {
     private fun Content() {
         val home = { screen = "home" }
         val tools = { screen = "settings" }
-        val main = screen in listOf("home", "usb", "wifi", "bluetooth", "settings")
+        val main = screen in listOf("home", "usb", "wifi", "bluetooth", "settings", "control", "esprf")
         BackHandler(screen != "home") {
-            screen = when { main -> "home"; screen == "editor" -> "projects"; else -> "settings" }
+            screen = when { main -> "home"; screen == "editor" -> "projects"; screen == "projects" && edited != null -> "usb"; else -> "settings" }
         }
         key(screen) {
             when (screen) {
-                "usb" -> UsbFirmwareScreen(pe.usb, pe.usbSession, store, home)
+                "usb" -> UsbFirmwareScreen(pe.usb, pe.usbSession, store, home, edited?.takeIf { it.isDirectory }) { editImported() }
+                "control" -> ControlScreen(control, store, home) { screen = "usb" }
+                "esprf" -> EspRfScreen(control, store, home) { screen = "usb" }
                 "wifi" -> WifiFirmwareScreen(pe.wifi, pe.wifiSession, pe.settings, store, home)
                 "bluetooth" -> BleFirmwareScreen(pe.ble, pe.bleSession, pe.settings, store, home)
                 "settings" -> SettingsScreen(pe.settings, pe.history, store, pe.sessions, home) { screen = it }
-                "projects" -> ProjectsScreen(workspace, store, tools) { screen = "editor" }
+                "projects" -> ProjectsScreen(workspace, store, { screen = if (edited != null) "usb" else "settings" }) { screen = "editor" }
                 "editor" -> EditorScreen(workspace, store) { screen = "projects" }
                 "gpio" -> Page("GPIO (simulated)", tools, store) {
                     Note("No real voltage is produced: the phone has no GPIO pins.")
@@ -258,6 +263,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Copies the imported package into the code editor, keeping the original untouched. */
+    private fun editImported() {
+        val source = pe.usbSession.sourceDir ?: return
+        val copy = workspace.fresh(pe.usbSession.fileName?.removeSuffix(".zip") ?: "firmware")
+        if (runCatching { source.copyRecursively(copy) }.getOrDefault(false)) {
+            workspace.project = copy
+            edited = copy
+            screen = "projects"
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         if (store.autosave) workspace.saveAll()
@@ -274,6 +290,7 @@ class MainActivity : ComponentActivity() {
         server.stop()
         ble.disconnect()
         usb.close()
+        control.close()
         super.onDestroy()
     }
 }

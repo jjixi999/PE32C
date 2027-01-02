@@ -148,11 +148,25 @@ class EspRom(private val link: SerialLink, private val log: (String) -> Unit, pr
         val magic = readReg(0x40001000L)
         val found = Chip.fromMagic(magic) ?: securityChip() ?: fail("Unsupported chip (ID register 0x${magic.toString(16)})")
         chip = found
+        if (usbJtag) disableWatchdogs(found)
         checkSecurity(found)
         command(0x0D, le32(0, 0), "SPI flash attach")
         flashSize = runCatching { detectFlash(found) }.getOrNull()
         log("Connected to ${found.label}" + (flashSize?.let { ", ${it / 1048576} MB flash" } ?: ", flash size unknown"))
         return found
+    }
+
+    /** Over the chip's own USB the ROM leaves watchdogs running, which can reset it mid-flash. */
+    private fun disableWatchdogs(c: Chip) {
+        // write-protect register, its key, config register, super-watchdog protect, its key, its config, auto-feed bit
+        val r = when (c) {
+            Chip.S3 -> longArrayOf(0x600080B0, 0x50D83AA1, 0x60008098, 0x600080B8, 0x8F1D312A, 0x600080B4, 1L shl 31)
+            Chip.C3 -> longArrayOf(0x600080A8, 0x50D83AA1, 0x60008090, 0x600080B0, 0x8F1D312A, 0x600080AC, 1L shl 31)
+            Chip.C6 -> longArrayOf(0x600B1C18, 0x50D83AA1, 0x600B1C00, 0x600B1C20, 0x50D83AA1, 0x600B1C1C, 1L shl 18)
+            else -> return
+        }
+        writeReg(r[0], r[1]); writeReg(r[2], 0); writeReg(r[0], 0)
+        writeReg(r[3], r[4]); writeReg(r[5], readReg(r[5]) or r[6]); writeReg(r[3], 0)
     }
 
     private fun securityInfo(): ByteArray? = runCatching { command(0x14, ByteArray(0), "Security info", resultBytes = 20, timeoutMs = 600).body }.getOrNull()

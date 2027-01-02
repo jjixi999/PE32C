@@ -13,6 +13,14 @@ Created by Claude. Designed by ChatGPT. Owner and credited author: **Shan Yamigu
 > against *simulated* devices. It has **not yet been tried on a physical ESP32**. Start with a spare
 > board, and please [report what happens](../../issues), whether it works or not.
 
+## New in 1.1
+- **Built-in firmware:** connect the board and tap a button. The right file for your chip is picked for you.
+- **Control:** see every usable pin, what is active on it, and switch it live (input, output, PWM, analog) over USB.
+- **ESP32 RF monitor:** 2.4 GHz Wi-Fi channel chart, signal history and nearby Bluetooth LE devices. Receive only; it is not a spectrum analyser.
+- A larger progress bar while flashing, a **Copy log** button, and **View / edit files** for imported packages.
+
+For Control or RF monitor: **USB OTG → Connect ESP32 → Built-in firmware: Control + RF monitor → Flash Firmware**, then open the screen and tap Connect.
+
 ## Contents
 [What you need](#what-you-need) · [Install](#1-install-the-app) · [USB](#2-first-flash-over-usb) ·
 [Wi-Fi](#3-update-over-wi-fi) · [Bluetooth](#4-update-over-bluetooth) · [Your own project](#5-use-your-own-project) ·

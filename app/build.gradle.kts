@@ -11,8 +11,8 @@ android {
         applicationId = "com.phoneesp32.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.1"
     }
     buildFeatures { compose = true }
     buildTypes {
@@ -37,4 +37,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
     testImplementation("junit:junit:4.13.2")
+}
+
+// Lets CI point tests at the built firmware ZIPs and at an emulated chip.
+tasks.withType<Test>().configureEach {
+    listOf("PE32C_FIRMWARE_DIR", "PE32C_QEMU").forEach { name -> System.getenv(name)?.let { environment(name, it) } }
+    outputs.upToDateWhen { false }
 }
